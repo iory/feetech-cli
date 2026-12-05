@@ -5,9 +5,12 @@ import time
 import serial
 import serial.tools.list_ports
 
+from feetech_cli.devices import HLS_SERVO
 from feetech_cli.devices import SERVO
 from feetech_cli.devices import identify
 from feetech_cli.devices import needs_identification
+from feetech_cli.devices import operating_modes
+from feetech_cli.devices import servo_profile_for_model
 from feetech_cli.protocol import BROADCAST_ID
 from feetech_cli.protocol import FeetechError
 from feetech_cli.protocol import FeetechStatusError
@@ -24,7 +27,6 @@ from feetech_cli.registers import DEFAULT_MIN_ID
 from feetech_cli.registers import EEPROM_LOCKED
 from feetech_cli.registers import EEPROM_UNLOCKED
 from feetech_cli.registers import MAX_HOMING_OFFSET
-from feetech_cli.registers import OPERATING_MODES
 from feetech_cli.registers import RESOLUTION
 from feetech_cli.registers import SCAN_BAUDRATES
 
@@ -435,8 +437,35 @@ class FeetechServoController:
                     lambda address, length: self.packet_handler.read(servo_id, address, length),
                     self.device_profiles,
                 )
+            if profile is SERVO:
+                # The servo series decides what some addresses mean (44 is a
+                # goal time on an STS, a current cap on an HLS), so it is
+                # read before any register is touched. A servo in alarm still
+                # answers with valid contents, so its error byte is not fatal.
+                model = _lookup("model_number")
+                _, data = self.packet_handler.read_with_error(
+                    servo_id, model.address, model.size
+                )
+                profile = servo_profile_for_model(
+                    self.packet_handler.decode(model.size, data)
+                )
             self.profiles[servo_id] = profile
         return profile
+
+    def operating_modes(self, servo_id):
+        """Return the ``operating_mode`` values the servo at an id knows.
+
+        Parameters
+        ----------
+        servo_id : int
+            Servo id.
+
+        Returns
+        -------
+        dict
+            Mode number to name.
+        """
+        return operating_modes(self.device_profile(servo_id))
 
     def is_servo(self, servo_id):
         """Return whether the device at ``servo_id`` is a FEETECH servo."""
@@ -1007,12 +1036,22 @@ class FeetechServoController:
         return position
 
     def sync_write_positions(self, servo_ids, positions, velocity=0,
-                             acceleration=0):
-        """Command many servos to new positions in a single packet.
+                             acceleration=0, goal_current=None):
+        """Command many servos to new positions with sync writes.
 
         Mirrors the vendor SDK's ``SyncWritePosEx``: acceleration, goal
-        position, goal time and goal speed are contiguous from address 41, so
-        one broadcast covers all four.
+        position, the word at 44 and goal speed are contiguous from address
+        41, so one broadcast covers all four.
+
+        The word at 44 is where the series differ. An STS takes it as a goal
+        time and gets 0 there, as before. On an HLS it is the motor current
+        cap, and 0 would leave the servo unable to drive, so it is written
+        only when ``goal_current`` is given. Without it the HLS servos get
+        their goal speed first and then acceleration and goal position, both
+        as sync writes, which leaves their current cap untouched.
+
+        Servos of one series receive their positions in the same packet, so
+        they start together. Servos of different series cannot share a packet.
 
         Nothing is read back. A sync write is a broadcast, so the servos stay
         silent by design; verify with a separate read when it matters.
@@ -1027,7 +1066,11 @@ class FeetechServoController:
             Goal speed. 0 means the servo's maximum.
         acceleration : int, optional
             Acceleration ramp, 0-254.
+        goal_current : int or None, optional
+            Current cap for HLS servos, 0-2047 in 6.5 mA counts. ``None``
+            keeps the cap each servo has. STS servos ignore it.
         """
+        hls_ids = set()
         for servo_id in servo_ids:
             # An id that does not answer is skipped by the sync write itself,
             # as before. Only a device known to be something else is refused:
@@ -1038,21 +1081,76 @@ class FeetechServoController:
                 continue
             if not profile.is_servo:
                 self._require_servo(servo_id)
+            if profile.key == HLS_SERVO.key:
+                hls_ids.add(servo_id)
         self._require_open()
         handler = self.packet_handler
-        entries = []
+        acceleration_byte = max(0, min(254, int(acceleration)))
+        speed = handler.encode_word(max(0, int(velocity)))
+        sts_entries = []
+        hls_position_entries = []
+        hls_speed_entries = []
         for servo_id, position in zip(servo_ids, positions):
-            encoded = to_sign_magnitude(
+            encoded = handler.encode_word(to_sign_magnitude(
                 int(position), CONTROL_TABLE["goal_position"].sign_bit
-            )
+            ))
+            if servo_id not in hls_ids:
+                sts_entries.append((
+                    servo_id,
+                    [acceleration_byte] + encoded + handler.encode_word(0) + speed,
+                ))
+            elif goal_current is None:
+                hls_speed_entries.append((servo_id, speed))
+                hls_position_entries.append((servo_id, [acceleration_byte] + encoded))
+            else:
+                current = handler.encode_word(max(0, min(2047, int(goal_current))))
+                hls_position_entries.append((
+                    servo_id, [acceleration_byte] + encoded + current + speed,
+                ))
+        address = CONTROL_TABLE["acceleration"].address
+        if sts_entries:
+            handler.sync_write(address, sts_entries)
+        if hls_speed_entries:
+            handler.sync_write(HLS_SERVO.control_table["goal_velocity"].address,
+                               hls_speed_entries)
+        if hls_position_entries:
+            handler.sync_write(address, hls_position_entries)
+
+    def sync_write_goal_currents(self, servo_ids, currents):
+        """Command the current of several HLS servos in one packet.
+
+        In the constant current mode (2) the goal current is what the motor
+        drives with, its sign the direction; in the other modes it is a cap.
+
+        Parameters
+        ----------
+        servo_ids : sequence of int
+            HLS servos to command.
+        currents : sequence of int
+            Signed goal currents, -2047 to 2047 in 6.5 mA counts, in the same
+            order as ``servo_ids``.
+
+        Raises
+        ------
+        FeetechError
+            If one of the ids is not an HLS servo, where address 44 means
+            something else.
+        """
+        register = HLS_SERVO.control_table["goal_current"]
+        for servo_id in servo_ids:
+            if self.device_profile(servo_id).key != HLS_SERVO.key:
+                raise FeetechError(
+                    f"id {servo_id} is not an HLS servo; only the HLS series has a goal current"
+                )
+        handler = self.packet_handler
+        entries = []
+        for servo_id, current in zip(servo_ids, currents):
+            bounded = max(-2047, min(2047, int(current)))
             entries.append((
                 servo_id,
-                [max(0, min(254, int(acceleration)))]
-                + handler.encode_word(encoded)
-                + handler.encode_word(0)                       # goal time
-                + handler.encode_word(max(0, int(velocity))),  # goal speed
+                handler.encode_word(to_sign_magnitude(bounded, register.sign_bit)),
             ))
-        handler.sync_write(CONTROL_TABLE["acceleration"].address, entries)
+        handler.sync_write(register.address, entries)
 
     def set_goal_velocity(self, servo_id, velocity):
         """Set the target velocity.
@@ -1165,7 +1263,7 @@ class FeetechServoController:
         max_temperature = values.get("max_temperature_limit")
         return [
             ("operating mode is position", mode == 0,
-             "{} ({})".format(mode, OPERATING_MODES.get(mode, "unknown"))),
+             "{} ({})".format(mode, self.operating_modes(servo_id).get(mode, "unknown"))),
             ("torque limit above zero", bool(torque_limit), str(torque_limit)),
             ("max torque limit above zero", bool(max_torque), str(max_torque)),
             ("no hardware error", status == 0,

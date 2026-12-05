@@ -437,3 +437,60 @@ def test_speed_detection_without_a_named_id_keeps_to_the_range():
     controller = _detecting_controller([FakeServo(19)], 1000000)
     with pytest.raises(NoServoFoundError):
         controller.open()
+
+
+def make_hls_servo(servo_id):
+    """A simulated servo that reports an HLS model number."""
+    servo = FakeServo(servo_id)
+    servo._store("model_number", 4618)
+    servo._store("goal_time", 1000)   # address 44: the HLS current cap
+    return servo
+
+
+def test_hls_servo_is_told_apart_by_its_model_number():
+    controller, _ = make_controller([FakeServo(1), make_hls_servo(2)])
+    assert controller.device_profile(1).key == "servo"
+    assert controller.device_profile(2).key == "hls"
+    assert controller.read_register(2, "goal_current") == 1000
+    assert controller.operating_modes(2)[2] == "current"
+
+
+def test_sync_write_positions_keeps_the_hls_current_cap():
+    servos = [make_hls_servo(1), make_hls_servo(2)]
+    controller, _ = make_controller(servos)
+    controller.sync_write_positions([1, 2], [1500, 2600], velocity=400, acceleration=30)
+    assert [s.get("goal_position") for s in servos] == [1500, 2600]
+    assert [s.get("goal_velocity") for s in servos] == [400, 400]
+    assert [s.get("acceleration") for s in servos] == [30, 30]
+    # Address 44 is the HLS current cap; a 0 there stops the motor.
+    assert [s.get("goal_time") for s in servos] == [1000, 1000]
+
+
+def test_sync_write_positions_sets_the_hls_current_cap_when_asked():
+    servos = [make_hls_servo(1), make_hls_servo(2)]
+    controller, bus = make_controller(servos)
+    controller.device_profile(1), controller.device_profile(2)   # model reads
+    before = len(bus.tx_log)
+    controller.sync_write_positions([1, 2], [1500, 2600], goal_current=300)
+    assert len(bus.tx_log) - before == 1
+    assert [s.get("goal_time") for s in servos] == [300, 300]
+    assert [s.get("goal_position") for s in servos] == [1500, 2600]
+
+
+def test_sync_write_positions_still_zeroes_the_sts_goal_time():
+    sts, hls = FakeServo(1), make_hls_servo(2)
+    sts._store("goal_time", 77)
+    controller, _ = make_controller([sts, hls])
+    controller.sync_write_positions([1, 2], [1500, 2600])
+    assert sts.get("goal_time") == 0
+    assert hls.get("goal_time") == 1000
+    assert (sts.get("goal_position"), hls.get("goal_position")) == (1500, 2600)
+
+
+def test_goal_currents_are_signed_and_hls_only():
+    hls = make_hls_servo(1)
+    controller, _ = make_controller([hls, FakeServo(2)])
+    controller.sync_write_goal_currents([1], [-80])
+    assert controller.read_register(1, "goal_current") == -80
+    with pytest.raises(FeetechError, match="not an HLS servo"):
+        controller.sync_write_goal_currents([2], [10])

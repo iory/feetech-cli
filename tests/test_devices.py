@@ -143,12 +143,14 @@ def test_the_simulated_board_answers_to_every_match_entry():
     assert controller.is_servo(1)
 
 
-def test_without_device_files_nothing_is_probed():
+def test_without_device_files_only_the_servo_model_is_read_once():
     controller, bus = make_controller([FakeServo(1)], profiles=[])
     assert controller.scan() == [1]
     before = len(bus.tx_log)
     assert controller.is_servo(1)
-    assert len(bus.tx_log) == before
+    assert len(bus.tx_log) == before + 1
+    assert controller.is_servo(1)
+    assert len(bus.tx_log) == before + 1
 
 
 def test_profiles_are_identified_per_id(profile):
@@ -398,7 +400,7 @@ def test_registers_lists_a_device_files_table(mixed_bus, capsys):
 
 def test_registers_names_the_known_devices_when_one_is_missing(mixed_bus, capsys):
     assert run(["registers", "--device", "nope"]) == 1
-    assert "Known: example_board, servo" in capsys.readouterr().out
+    assert "Known: example_board, hls, servo" in capsys.readouterr().out
 
 
 def test_a_broken_device_file_stops_the_cli(tmp_path, capsys):
