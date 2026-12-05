@@ -1,0 +1,22 @@
+# How `gh release create --generate-notes` (publish.yml) groups the merged
+# pull requests of a release. The version bump pull requests that
+# bump-version.yml opens carry the `release` label and say nothing a reader
+# needs, so they are left out.
+# https://docs.github.com/en/repositories/releasing-projects-on-github/automatically-generated-release-notes
+changelog:
+  exclude:
+    labels:
+      - release
+  categories:
+    - title: Fixed
+      labels:
+        - bug
+    - title: Added and changed
+      labels:
+        - enhancement
+    - title: Documentation
+      labels:
+        - documentation
+    - title: Other changes
+      labels:
+        - "*"
