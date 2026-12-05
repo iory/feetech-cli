@@ -19,7 +19,6 @@ from feetech_cli.protocol import FeetechTimeoutError
 from feetech_cli.protocol import describe_error
 from feetech_cli.registers import BAUDRATE_TABLE
 from feetech_cli.registers import CENTER_POSITION
-from feetech_cli.registers import OPERATING_MODES
 from feetech_cli.registers import RESOLUTION
 from feetech_cli.registers import format_baud
 from feetech_cli.registers import format_current
@@ -806,7 +805,8 @@ class ServoTui:
             mode = values.get("operating_mode")
             if mode is None:
                 return "no data"
-            return "{} ({})".format(OPERATING_MODES.get(mode, "unknown"), mode)
+            modes = self.controller.operating_modes(self.servo_id)
+            return "{} ({})".format(modes.get(mode, "unknown"), mode)
         if row == "Moving":
             moving = values.get("moving")
             if moving is None:
@@ -892,10 +892,11 @@ class ServoTui:
             self.ask_to_zero()
         elif key == "m":
             current = self.controller.read_register(self.servo_id, "operating_mode")
-            modes = sorted(OPERATING_MODES)
+            names = self.controller.operating_modes(self.servo_id)
+            modes = sorted(names)
             nxt = modes[(modes.index(current) + 1) % len(modes)] if current in modes else 0
             self.controller.set_operating_mode(self.servo_id, nxt)
-            self.message = f"Operating mode set to {OPERATING_MODES[nxt]}"
+            self.message = f"Operating mode set to {names[nxt]}"
 
     def adjust(self, row, direction):
         """Change the value of the selected row.

@@ -138,6 +138,46 @@ CONTROL_TABLE = {
     "present_current": _sram(69, 2, writable=False, sign_bit=15),
 }
 
+#: ``model_number`` values of the HLS series (seen on an HLS3960M and an
+#: HLS3950M). Their control table differs from the STS one at a few addresses.
+HLS_MODEL_NUMBERS = frozenset({4618})
+
+#: Control table of the HLS series: the STS table with the addresses whose
+#: meaning differs replaced.
+#:
+#: - 7 is a secondary id, not a return delay.
+#: - 31 ``homing_offset`` carries its sign in bit 15, not bit 11.
+#: - 44 is the goal current (6.5 mA per count, sign in bit 15), not a goal
+#:   time. Outside the constant current mode it caps the motor current, so a
+#:   0 written there leaves the servo unable to drive. In PWM mode (3) it is
+#:   the PWM duty instead.
+#:
+#: The layout 41 acceleration, 42 goal position, 44 goal current, 46 goal
+#: speed is the one FEETECH's ``HLSCL::SyncWritePosEx`` writes.
+#:
+#: Sources
+#: -------
+#: - https://ftservo.github.io/ftservo-wiki/en/reference/parameter/memory-hls/
+#: - https://github.com/adityakamath/SCServo_Linux/blob/main/include/scservo/HLSCL.h
+HLS_CONTROL_TABLE = {
+    name: register
+    for name, register in CONTROL_TABLE.items()
+    if name not in ("return_delay", "goal_time", "homing_offset")
+}
+HLS_CONTROL_TABLE.update({
+    "secondary_id": _eeprom(7, 1),
+    "homing_offset": _eeprom(31, 2, sign_bit=15),
+    "goal_current": _sram(44, 2, sign_bit=15),
+})
+
+#: ``operating_mode`` values of the HLS series.
+HLS_OPERATING_MODES = {
+    0: "position",
+    1: "wheel",
+    2: "current",
+    3: "pwm",
+}
+
 #: Register value 0-7 written to ``baud_rate`` and the bus speed it selects.
 BAUDRATE_TABLE = {
     0: 1000000,

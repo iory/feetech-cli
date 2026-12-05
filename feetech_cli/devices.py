@@ -53,6 +53,10 @@ from pathlib import Path
 
 from feetech_cli.registers import BAUDRATE_TABLE
 from feetech_cli.registers import CONTROL_TABLE
+from feetech_cli.registers import HLS_CONTROL_TABLE
+from feetech_cli.registers import HLS_MODEL_NUMBERS
+from feetech_cli.registers import HLS_OPERATING_MODES
+from feetech_cli.registers import OPERATING_MODES
 from feetech_cli.registers import Register
 
 #: One kind of device on the bus.
@@ -121,6 +125,44 @@ SERVO = DeviceProfile(
     source=None,
     write_settle={},
 )
+
+#: An HLS series servo: the servo, with the control table of that series.
+HLS_SERVO = SERVO._replace(
+    name="HLS servo", key="hls", control_table=HLS_CONTROL_TABLE,
+)
+
+
+def servo_profile_for_model(model_number):
+    """Return the servo profile that matches a ``model_number``.
+
+    Parameters
+    ----------
+    model_number : int
+        Value of the servo's ``model_number`` register.
+
+    Returns
+    -------
+    DeviceProfile
+        :data:`HLS_SERVO` for an HLS series model, else :data:`SERVO`.
+    """
+    return HLS_SERVO if model_number in HLS_MODEL_NUMBERS else SERVO
+
+
+def operating_modes(profile):
+    """Return the ``operating_mode`` values of a servo profile.
+
+    Parameters
+    ----------
+    profile : DeviceProfile
+        A servo profile.
+
+    Returns
+    -------
+    dict
+        Mode number to name.
+    """
+    return HLS_OPERATING_MODES if profile.key == HLS_SERVO.key else OPERATING_MODES
+
 
 #: Environment variable listing device files or directories.
 DEVICES_ENV = "FEETECH_CLI_DEVICES"

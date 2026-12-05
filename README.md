@@ -381,6 +381,69 @@ $ feetech --max-id 253 scan
 
 `--min-id` and `--max-id` also set the ids offered by the interactive screen.
 
+## HLS series
+
+HLS servos (model number 4618: HLS3950M, HLS3960M) are recognised by their
+model number and read through their own control table. It differs from the
+STS one at a few addresses:
+
+| address | STS | HLS |
+|---|---|---|
+| 7 | `return_delay` | `secondary_id` |
+| 31 | `homing_offset`, sign in bit 11 | `homing_offset`, sign in bit 15 |
+| 33 | modes position / wheel / pwm / step | modes position / wheel / **current** / pwm |
+| 44 | `goal_time` | `goal_current`, 6.5 mA counts |
+
+Address 44 is the one that matters. On an HLS it caps the motor current, and
+a 0 there leaves the servo unable to move (checked on an HLS3950M: with 0 at
+44 a position command left it where it was). `sync_write_positions()` used to
+write 0 there for every servo; it now leaves the HLS cap alone unless
+`goal_current=` is given. In current mode (`feetech mode 2 current`) the same
+register is the current the motor drives with, sign included:
+
+```python
+controller.sync_write_goal_currents([2], [-80])   # 6.5 mA counts, signed
+```
+
+`feetech mode` names the modes of the servo it talks to, and refuses one that
+series does not have (`step` on an HLS, `current` on an STS).
+
+Source: [FEETECH HLS memory table](https://ftservo.github.io/ftservo-wiki/en/reference/parameter/memory-hls/),
+[HLSCL.h](https://github.com/adityakamath/SCServo_Linux/blob/main/include/scservo/HLSCL.h).
+
+### One joint, two servos
+
+[`examples/dual_servo_joint.py`](examples/dual_servo_joint.py) drives a joint
+held from both sides (a shoulder, say):
+
+```console
+$ uv run python examples/dual_servo_joint.py --mirror sync --angles 30 -30 0
+$ uv run python examples/dual_servo_joint.py --mirror follow --angles 30 -30 0
+```
+
+`sync` puts both in position mode and commands them in one packet. `follow`
+keeps the leader in position mode and drives the follower in current mode
+with the leader's current, so the two never fight over the angle; it switches
+both off when they disagree by more than `--max-error`.
+
+Measured on two HLS3950M coupled 1:1 and mirrored, no load beyond the
+coupling, +-15 degree sweeps (current in 6.5 mA counts, |mean| / peak):
+
+| | leader | follower | worst disagreement |
+|---|---|---|---|
+| follower limp, leader alone | 52.8 / 258 | - | 0.53 deg |
+| `follow`, ratio 1 | 30.7 / 169 | (commanded) | 0.44 deg |
+| `follow` with the sign reversed (ratio -0.5) | 332.1 / 489 | (commanded) | 6.86 deg |
+| `sync` | 28.2 / 163 | 35.9 / 208 | 0.26 deg |
+
+The reversed run is there to show the sign is right: a follower pushing the
+wrong way nearly saturates the leader. At rest under `sync` the two held
+with -7 and 0-20 counts, so there was little fighting with this coupling.
+
+Changing the operating mode drops the turn count of an HLS: a reading of 4585
+in position mode came back as 490 after a switch, the shaft unmoved. The
+script compares angles modulo one turn for that reason.
+
 ## SCS series
 
 The older SCS servos store 16 bit registers big endian. Pass `--scs` to talk

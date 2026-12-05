@@ -10,11 +10,13 @@ from colorama import Style
 
 from feetech_cli.controller import FeetechServoController
 from feetech_cli.controller import list_candidate_ports
+from feetech_cli.devices import HLS_SERVO
 from feetech_cli.devices import SERVO
 from feetech_cli.devices import DeviceFileError
 from feetech_cli.devices import default_device_dir
 from feetech_cli.devices import format_value
 from feetech_cli.devices import load_profiles
+from feetech_cli.devices import operating_modes
 from feetech_cli.protocol import FeetechError
 from feetech_cli.protocol import describe_error
 from feetech_cli.registers import BAUDRATE_INDEX
@@ -22,6 +24,7 @@ from feetech_cli.registers import BAUDRATE_TABLE
 from feetech_cli.registers import CENTER_POSITION
 from feetech_cli.registers import DEFAULT_MAX_ID
 from feetech_cli.registers import DEFAULT_MIN_ID
+from feetech_cli.registers import HLS_OPERATING_MODES
 from feetech_cli.registers import INFO_REGISTERS
 from feetech_cli.registers import OPERATING_MODES
 from feetech_cli.registers import degree_to_position
@@ -169,7 +172,9 @@ def build_parser():
     mode = sub.add_parser("mode", help="change the operating mode")
     mode.add_argument("id", type=int, help="servo id")
     mode.add_argument(
-        "mode", choices=sorted(OPERATING_MODES.values()), help="operating mode",
+        "mode",
+        choices=sorted(set(OPERATING_MODES.values()) | set(HLS_OPERATING_MODES.values())),
+        help="operating mode (step exists on STS only, current on HLS only)",
     )
 
     reset = sub.add_parser(
@@ -614,7 +619,7 @@ def _annotate(name, value, context=None, profile=SERVO):
             return f"{value} (unknown index)"
         return f"{value} ({format_baud(baud)}bps)"
     if name == "operating_mode":
-        return "{} ({})".format(value, OPERATING_MODES.get(value, "unknown"))
+        return "{} ({})".format(value, operating_modes(profile).get(value, "unknown"))
     if name in ("present_position", "goal_position"):
         return f"{value} ({position_to_degree(value):+.1f} deg)"
     if name == "present_voltage":
@@ -862,7 +867,7 @@ def command_registers(args):
     int
         Process exit status.
     """
-    known = {SERVO.key: SERVO}
+    known = {SERVO.key: SERVO, HLS_SERVO.key: HLS_SERVO}
     known.update({profile.key: profile for profile in args.device_profiles})
     if args.device not in known:
         print(
@@ -951,11 +956,18 @@ def command_mode(args, controller):
     int
         Process exit status.
     """
-    wanted = {name: number for number, name in OPERATING_MODES.items()}[args.mode]
-    value = controller.set_operating_mode(args.id, wanted)
+    modes = controller.operating_modes(args.id)
+    numbers = {name: number for number, name in modes.items()}
+    if args.mode not in numbers:
+        print(
+            f"{Fore.RED}Servo {args.id} has no {args.mode} mode. Its modes: "
+            f"{', '.join(modes.values())}.{Style.RESET_ALL}"
+        )
+        return 1
+    value = controller.set_operating_mode(args.id, numbers[args.mode])
     print(
         "Servo {} operating mode is {} ({}).".format(
-            args.id, OPERATING_MODES.get(value, "unknown"), value
+            args.id, modes.get(value, "unknown"), value
         )
     )
     return 0
