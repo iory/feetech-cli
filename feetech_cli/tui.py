@@ -22,6 +22,7 @@ from feetech_cli.registers import CENTER_POSITION
 from feetech_cli.registers import RESOLUTION
 from feetech_cli.registers import format_baud
 from feetech_cli.registers import format_current
+from feetech_cli.registers import is_multi_turn
 from feetech_cli.registers import position_to_degree
 
 try:
@@ -817,6 +818,8 @@ class ServoTui:
             high = values.get("max_position_limit")
             if low is None or high is None:
                 return "no data"
+            if is_multi_turn(low, high):
+                return f"{low} .. {high} (multi-turn)"
             return f"{low} .. {high}"
         if row == "Homing Offset":
             return _plain(values.get("homing_offset"))

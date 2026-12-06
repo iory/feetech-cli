@@ -235,6 +235,21 @@ def test_selftest_flags_zero_torque_limit():
     assert report["passed"] is False
 
 
+def test_selftest_moves_a_multi_turn_servo_around_its_start():
+    """Both position limits at 0 select multi-turn mode, not an empty range."""
+    servo = FakeServo(1)
+    controller, _ = make_controller([servo])
+    controller.write_register(1, "min_position_limit", 0)
+    controller.write_register(1, "max_position_limit", 0)
+    start = controller.read_register(1, "present_position")
+    report = controller.selftest(1, span=100, moves=4)
+    assert all(ok for _, ok, _ in report["checks"])
+    assert {move["target"] for move in report["moves"]} == {
+        start + 50, start - 50, start + 100, start - 100, start,
+    }
+    assert report["passed"] is True
+
+
 def test_set_zero_relabels_the_pose_without_moving_it():
     """Zeroing changes the number reported, not where the horn is."""
     servo = FakeServo(1)

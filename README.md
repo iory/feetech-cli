@@ -384,7 +384,7 @@ $ feetech --max-id 253 scan
 
 ## HLS series
 
-HLS servos (model number 4618: HLS3950M, HLS3960M) are recognised by their
+HLS servos (model number 4618: HLS3950M, HLS3960M; 5130: HLS3915) are recognised by their
 model number and read through their own control table. It differs from the
 STS one at a few addresses:
 

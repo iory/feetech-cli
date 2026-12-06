@@ -29,6 +29,7 @@ from feetech_cli.registers import EEPROM_UNLOCKED
 from feetech_cli.registers import MAX_HOMING_OFFSET
 from feetech_cli.registers import RESOLUTION
 from feetech_cli.registers import SCAN_BAUDRATES
+from feetech_cli.registers import is_multi_turn
 
 #: USB serial bridges commonly found on FEETECH servo adapters, as
 #: ``(vendor id, product id)`` pairs. Used only to rank candidate ports.
@@ -1271,8 +1272,9 @@ class FeetechServoController:
                                     ", ".join(describe_error(status or 0)))),
             ("supply voltage present", bool(voltage) and voltage > 40,
              f"{(voltage or 0) / 10.0:.1f} V"),
-            ("position range is usable", (high or 0) - (low or 0) > 100,
-             f"{low} .. {high}"),
+            ("position range is usable",
+             is_multi_turn(low, high) or (high or 0) - (low or 0) > 100,
+             f"{low} .. {high}" + (" (multi-turn)" if is_multi_turn(low, high) else "")),
             ("not overheating", (temperature or 0) < (max_temperature or 70),
              f"{temperature} C of {max_temperature} C"),
         ]
@@ -1309,6 +1311,8 @@ class FeetechServoController:
         checks = self.preflight(servo_id)
         low = self.read_register(servo_id, "min_position_limit")
         high = self.read_register(servo_id, "max_position_limit")
+        # Both limits at 0 is multi-turn position control, not an empty range.
+        multi_turn = is_multi_turn(low, high)
         start = self.read_register(servo_id, "present_position")
         was_on = bool(self.read_register(servo_id, "torque_enable"))
 
@@ -1323,7 +1327,9 @@ class FeetechServoController:
         self.set_torque(servo_id, True)
         try:
             for offset in offsets:
-                target = max(low + 10, min(high - 10, start + offset))
+                target = start + offset
+                if not multi_turn:
+                    target = max(low + 10, min(high - 10, target))
                 before = self.read_register(servo_id, "present_position")
                 self.set_goal_position(servo_id, target)
                 began = time.monotonic()
