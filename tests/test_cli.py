@@ -89,6 +89,17 @@ def test_info_warns_about_an_unverified_model(bus, capsys):
     assert "has not been checked" not in capsys.readouterr().out
 
 
+def test_move_refuses_an_hls_whose_goal_speed_stops_it(bus, capsys):
+    bus.servos[0]._store("model_number", 4618)
+    bus.servos[0]._store("goal_time", 1000)   # address 44: the HLS current cap
+    bus.servos[0]._store("goal_velocity", 0)
+    assert run(["move", "1", "--position", "2100"]) == 1
+    assert "goal_velocity 0" in capsys.readouterr().out
+    assert bus.servos[0].get("goal_position") != 2100
+    assert run(["move", "1", "--position", "2100", "--speed", "300"]) == 0
+    assert bus.servos[0].get("goal_position") == 2100
+
+
 def test_info_prints_the_control_table(bus, capsys):
     assert run(["info", "1"]) == 0
     out = capsys.readouterr().out

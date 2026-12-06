@@ -43,7 +43,6 @@ ALARM_BANNER_WIDTH = 72
 #: What to do about each error flag, shown under the alarm banner.
 ALARM_HINTS = {
     "angle": "goal position is outside the position limits",
-    "over-element": "the servo reports a sensor fault",
     "over-current": "the output stage drew too much current, check for a stall",
     "overload": "the servo is overloaded, check that the horn can move freely",
 }

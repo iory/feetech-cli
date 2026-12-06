@@ -170,6 +170,16 @@ VERIFIED_MODELS = {
 #:   0 written there leaves the servo unable to drive. In PWM mode (3) it is
 #:   the PWM duty instead.
 #:
+#: - 24 ``minimum_startup_force`` is one byte, and 25 is the integral limit
+#:   of the position loop. Written as two bytes, the startup force would
+#:   overwrite the integral limit. On an HLS3950M (firmware 3.43) a value
+#:   written to 25, like one written to the position-loop I gain at 23, read
+#:   back but was 0 again after a power cycle, and a position-loop I gain
+#:   written to 52 changed nothing in position mode.
+#: - 46 ``goal_velocity`` of 0 means stop, not maximum speed: a servo in
+#:   position mode with 0 there does not drive towards its goal. Changing
+#:   ``operating_mode`` sets it to 0 (seen on an HLS3950M, firmware 3.43).
+#:
 #: The layout 41 acceleration, 42 goal position, 44 goal current, 46 goal
 #: speed is the one FEETECH's ``HLSCL::SyncWritePosEx`` writes.
 #:
@@ -186,6 +196,8 @@ HLS_CONTROL_TABLE.update({
     "secondary_id": _eeprom(7, 1),
     "homing_offset": _eeprom(31, 2, sign_bit=15),
     "goal_current": _sram(44, 2, sign_bit=15),
+    "minimum_startup_force": _eeprom(24, 1),
+    "integral_limit": _eeprom(25, 1),
 })
 
 #: ``operating_mode`` values of the HLS series.

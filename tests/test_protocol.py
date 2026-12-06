@@ -141,6 +141,8 @@ def test_hardware_error_byte_raises():
 def test_describe_error_names_flags():
     assert describe_error(0) == ["none"]
     assert describe_error(0x05) == ["voltage", "overheat"]
+    assert describe_error(0x08) == ["over-current"]
+    assert describe_error(0x20) == ["overload"]
 
 
 def test_sync_read_returns_each_servo_in_order():

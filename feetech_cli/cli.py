@@ -947,6 +947,19 @@ def command_move(args, controller):
         controller.set_acceleration(args.id, args.acceleration)
     if args.speed is not None:
         controller.set_goal_velocity(args.id, args.speed)
+    if (
+        controller.device_profile(args.id).key == HLS_SERVO.key
+        and controller.read_register(args.id, "goal_velocity") == 0
+    ):
+        # On an HLS a goal speed of 0 means stop: the command would be taken
+        # and the servo would not move.
+        print(
+            f"{Fore.RED}Servo {args.id} is an HLS with goal_velocity 0, which makes it stop "
+            "instead of moving. Give a speed, e.g. 'feetech move "
+            f"{args.id} --position {position} --speed 300', or set it with "
+            f"'feetech write {args.id} goal_velocity 300'.{Style.RESET_ALL}"
+        )
+        return 1
     controller.set_torque(args.id, True)
     controller.set_goal_position(args.id, position)
     print(

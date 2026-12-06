@@ -38,14 +38,25 @@ DRAIN_CHUNK = 256
 ID_ADDRESS = 5
 
 #: Hardware error bits reported in the ``ERROR`` byte of a status packet.
+#:
+#: Bit 3 is the current status and bit 5 the load status, on the STS and the
+#: HLS series alike. An HLS3950M stopped with 0x08 while it held its current
+#: cap. FEETECH's SDK names the same bits ``ERRBIT_OVERELE = 8`` and
+#: ``ERRBIT_OVERLOAD = 32``; bits 4, 6 and 7 are not assigned.
+#:
+#: Sources
+#: -------
+#: - https://ftservo.github.io/ftservo-wiki/en/reference/parameter/memory-sts/
+#: - https://ftservo.github.io/ftservo-wiki/en/reference/parameter/memory-hls/
+#: - https://github.com/ftservo/FTServo_Python/blob/9e6e342f6011dc727ba7144fc835bca5357b3ca9/scservo_sdk/scservo_def.py
 ERROR_BITS = (
     (0x01, "voltage"),
     (0x02, "angle"),
     (0x04, "overheat"),
-    (0x08, "over-element"),
-    (0x10, "over-current"),
-    (0x20, "reserved-5"),
-    (0x40, "overload"),
+    (0x08, "over-current"),
+    (0x10, "reserved-4"),
+    (0x20, "overload"),
+    (0x40, "reserved-6"),
     (0x80, "reserved-7"),
 )
 

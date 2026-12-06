@@ -451,6 +451,24 @@ controller.sync_write_goal_currents([2], [-80])   # 6.5 mA counts, signed
 `feetech mode` names the modes of the servo it talks to, and refuses one that
 series does not have (`step` on an HLS, `current` on an STS).
 
+Other differences, seen on HLS3950M servos with firmware 3.43:
+
+- **A goal speed of 0 means stop.** On the STS3215 it is the maximum speed; an
+  HLS in position mode with `goal_velocity` 0 does not drive towards its goal.
+  The servo sets `goal_velocity` to 0 itself whenever `operating_mode`
+  changes, so `set_operating_mode()` puts the previous speed back,
+  `sync_write_positions(velocity=0)` leaves an HLS's speed as it is, and
+  `feetech move` refuses an HLS whose speed is 0 instead of sending a command
+  it would ignore.
+- **A goal written while torque is off is not used.** After the torque comes
+  on the servo holds where it is, whatever `goal_position` reads. Write the
+  goal again once the torque is on.
+- **There is no usable position-loop I gain.** A value at 52 changed nothing
+  in position mode, and values written to 23 (I gain) and 25 (integral limit)
+  were 0 again after a power cycle. A joint that sags under load keeps a
+  steady-state error; correct it on the host by adding the integrated error to
+  the goal.
+
 Source: [FEETECH HLS memory table](https://ftservo.github.io/ftservo-wiki/en/reference/parameter/memory-hls/),
 [HLSCL.h](https://github.com/adityakamath/SCServo_Linux/blob/main/include/scservo/HLSCL.h).
 

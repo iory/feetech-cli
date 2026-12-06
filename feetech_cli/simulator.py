@@ -20,6 +20,7 @@ from feetech_cli.protocol import checksum
 from feetech_cli.protocol import from_sign_magnitude
 from feetech_cli.registers import BAUDRATE_TABLE
 from feetech_cli.registers import CONTROL_TABLE
+from feetech_cli.registers import HLS_MODEL_NUMBERS
 from feetech_cli.registers import RESOLUTION
 
 #: Addresses below this one live in EEPROM and honour the lock register.
@@ -157,12 +158,15 @@ class SimulatedServo:
             Error bits for the status packet; always 0, a servo does not
             report a dropped write.
         """
+        mode = CONTROL_TABLE["operating_mode"].address
+        mode_written = False
         for offset, byte in enumerate(data):
             target = address + offset
             if target < EEPROM_END and self.locked:
                 self.rejected_writes.append(target)
                 continue
             self.memory[target] = byte
+            mode_written = mode_written or target == mode
         goal = CONTROL_TABLE["goal_position"].address
         if address <= goal < address + len(data):
             # Measured on an STS3215: writing goal_position turns the output
@@ -170,6 +174,10 @@ class SimulatedServo:
             # and the rest do not. A position command therefore always moves
             # the servo, whatever torque_enable said beforehand.
             self._store("torque_enable", 1)
+        if mode_written and self.get("model_number") in HLS_MODEL_NUMBERS:
+            # Seen on an HLS3950M (firmware 3.43): a mode change sets the goal
+            # speed to 0, which is "stop" on that series.
+            self._store("goal_velocity", 0)
         self._settle()
         return 0
 

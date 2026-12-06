@@ -1051,6 +1051,11 @@ class FeetechServoController:
         their goal speed first and then acceleration and goal position, both
         as sync writes, which leaves their current cap untouched.
 
+        A goal speed of 0 also means different things. On the STS servos here
+        (phase register bit 3 set) it is the maximum speed. On an HLS it is
+        "stop", and the servo does not drive towards the goal, so a
+        ``velocity`` of 0 leaves the speed each HLS has as it is.
+
         Servos of one series receive their positions in the same packet, so
         they start together. Servos of different series cannot share a packet.
 
@@ -1064,7 +1069,8 @@ class FeetechServoController:
         positions : sequence of int
             Target encoder counts, in the same order as ``servo_ids``.
         velocity : int, optional
-            Goal speed. 0 means the servo's maximum.
+            Goal speed. 0 means the servo's maximum on an STS, and keeps the
+            speed the servo has on an HLS.
         acceleration : int, optional
             Acceleration ramp, 0-254.
         goal_current : int or None, optional
@@ -1101,12 +1107,16 @@ class FeetechServoController:
                     [acceleration_byte] + encoded + handler.encode_word(0) + speed,
                 ))
             elif goal_current is None:
-                hls_speed_entries.append((servo_id, speed))
+                if velocity:
+                    hls_speed_entries.append((servo_id, speed))
                 hls_position_entries.append((servo_id, [acceleration_byte] + encoded))
             else:
                 current = handler.encode_word(max(0, min(2047, int(goal_current))))
+                # A sync write carries one length for every servo, so the
+                # speed word is left off for all of them or for none.
+                tail = speed if velocity else []
                 hls_position_entries.append((
-                    servo_id, [acceleration_byte] + encoded + current + speed,
+                    servo_id, [acceleration_byte] + encoded + current + tail,
                 ))
         address = CONTROL_TABLE["acceleration"].address
         if sts_entries:
@@ -1445,7 +1455,15 @@ class FeetechServoController:
         """
         self._require_servo(servo_id)
         self.set_torque(servo_id, False)
-        return self.write_register(servo_id, "operating_mode", mode)
+        is_hls = self.device_profile(servo_id).key == HLS_SERVO.key
+        # An HLS sets goal_velocity to 0 when its mode changes, and 0 is "stop"
+        # on that series, so the servo would no longer drive to a goal in
+        # position mode. Keep the speed it had.
+        velocity = self.read_register(servo_id, "goal_velocity") if is_hls else None
+        written = self.write_register(servo_id, "operating_mode", mode)
+        if velocity and self.read_register(servo_id, "goal_velocity") != velocity:
+            self.write_register(servo_id, "goal_velocity", velocity)
+        return written
 
 
 def _lookup(name, profile=None):
