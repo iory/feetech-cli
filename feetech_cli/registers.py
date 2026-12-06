@@ -138,9 +138,14 @@ CONTROL_TABLE = {
     "present_current": _sram(69, 2, writable=False, sign_bit=15),
 }
 
-#: ``model_number`` values of the HLS series (seen on an HLS3960M and an
-#: HLS3950M). Their control table differs from the STS one at a few addresses.
-HLS_MODEL_NUMBERS = frozenset({4618})
+#: ``model_number`` values of the HLS series. Their control table differs from
+#: the STS one at a few addresses.
+#:
+#: - 4618: seen on an HLS3960M and an HLS3950M.
+#: - 5130: seen on an HLS3915. ORCA hand's driver maps it to the HLS3915 and
+#:   drives it through the HLS table:
+#:   https://github.com/orcahand/orca_core/blob/6114f2ad/orca_core/hardware/feetech_client.py
+HLS_MODEL_NUMBERS = frozenset({4618, 5130})
 
 #: Control table of the HLS series: the STS table with the addresses whose
 #: meaning differs replaced.
@@ -177,6 +182,33 @@ HLS_OPERATING_MODES = {
     2: "current",
     3: "pwm",
 }
+
+def is_multi_turn(min_position_limit, max_position_limit):
+    """Tell whether the position limits select multi-turn position control.
+
+    On the STS and HLS series, both angle limits at 0 do not mean an empty
+    range: they switch position mode to multi-turn absolute position control,
+    where the goal is not bound to one turn.
+
+    Parameters
+    ----------
+    min_position_limit : int or None
+        ``min_position_limit`` register value.
+    max_position_limit : int or None
+        ``max_position_limit`` register value.
+
+    Returns
+    -------
+    bool
+        ``True`` when both limits are 0.
+
+    Sources
+    -------
+    - https://ftservo.github.io/ftservo-wiki/en/reference/parameter/memory-sts/
+    - https://ftservo.github.io/ftservo-wiki/en/reference/parameter/memory-hls/
+    """
+    return min_position_limit == 0 and max_position_limit == 0
+
 
 #: Register value 0-7 written to ``baud_rate`` and the bus speed it selects.
 BAUDRATE_TABLE = {
@@ -222,9 +254,12 @@ OPERATING_MODES = {
 #:   than what the power supply delivers. Source is a third party transcript
 #:   of the HLS memory table, not a FEETECH document:
 #:   https://wiki.aifitlab.com/feetech-servo-motor-docs/feetech-hls-servo-memory-table-analysis
+#: - 5130 (HLS3915): same HLS table and scale; ORCA hand's driver uses 6.5 mA
+#:   per count for it (``HLS.CURRENT_SCALE_MA``), link above.
 CURRENT_MA_PER_COUNT = {
     777: (6.5, "supply"),
     4618: (6.5, "phase"),
+    5130: (6.5, "phase"),
 }
 
 #: ``present_load`` count that means 100 % PWM duty (the unit is 0.1 %).
