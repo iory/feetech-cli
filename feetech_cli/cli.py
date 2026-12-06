@@ -27,11 +27,15 @@ from feetech_cli.registers import DEFAULT_MIN_ID
 from feetech_cli.registers import HLS_OPERATING_MODES
 from feetech_cli.registers import INFO_REGISTERS
 from feetech_cli.registers import OPERATING_MODES
+from feetech_cli.registers import VERIFIED_MODELS
 from feetech_cli.registers import degree_to_position
 from feetech_cli.registers import format_baud
 from feetech_cli.registers import format_current
 from feetech_cli.registers import position_to_degree
 from feetech_cli.tui import ServoTui
+
+#: Where the README explains which servos are supported and how to add one.
+SUPPORTED_SERVOS_URL = "https://github.com/iory/feetech-cli#supported-servos"
 
 
 def build_parser():
@@ -411,6 +415,7 @@ def command_scan(args, controller):
         _print_empty_bus(controller)
         return 1
     profiles = {servo_id: controller.device_profile(servo_id) for servo_id in found}
+    unverified = set()
     noun = "servo(s)" if all(p.is_servo for p in profiles.values()) else "device(s)"
     print(
         f"Found {len(found)} {noun} on {controller.serial.port} "
@@ -433,7 +438,8 @@ def command_scan(args, controller):
         position = values["present_position"]
         degree = position_to_degree(position)
         line = (
-            f"  id {servo_id:>3}  model {values['model_number']:>5}  "
+            f"  id {servo_id:>3}  model {values['model_number']:>5} "
+            f"{VERIFIED_MODELS.get(values['model_number'], '(unverified)')}  "
             f"position {position:>5} ({degree:+.1f} deg)  "
             f"{values['present_voltage'] / 10.0:.1f}V  "
             f"{values['present_temperature']}C"
@@ -444,7 +450,32 @@ def command_scan(args, controller):
                 f"{Style.RESET_ALL}"
             )
         print(line)
+        if values["model_number"] not in VERIFIED_MODELS:
+            unverified.add(values["model_number"])
+    for model in sorted(unverified):
+        print(_unverified_model_warning(model))
     return 0
+
+
+def _unverified_model_warning(model):
+    """Explain that a servo model has not been checked with this tool.
+
+    Parameters
+    ----------
+    model : int
+        ``model_number`` of the servo, one not in :data:`VERIFIED_MODELS`.
+
+    Returns
+    -------
+    str
+        The warning to print.
+    """
+    return (
+        f"{Fore.YELLOW}Model {model} has not been checked with feetech-cli. Its registers "
+        "are read through the STS table, which may not be what this servo uses. See "
+        "\"Supported servos\" in the README to add it: "
+        f"{SUPPORTED_SERVOS_URL}{Style.RESET_ALL}"
+    )
 
 
 def _device_summary(controller, servo_id, profile):
@@ -571,6 +602,10 @@ def command_info(args, controller):
     width = max(len(name) for name in names)
     kind = "Servo" if profile.is_servo else profile.name[:1].upper() + profile.name[1:]
     print(f"{kind} {servo_id} on {controller.serial.port} at {format_baud(controller.baudrate)}bps")
+    if profile.is_servo:
+        model = controller.read_register(servo_id, "model_number")
+        if model not in VERIFIED_MODELS:
+            print(_unverified_model_warning(model))
     for name in names:
         register = table[name]
         value = values[name]

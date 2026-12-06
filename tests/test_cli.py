@@ -70,6 +70,25 @@ def test_scan_shows_the_alarm_of_a_servo_over_its_voltage_limit(bus, capsys):
     assert "ALARM" not in lines["4"]
 
 
+def test_scan_names_a_verified_model_and_warns_about_others(bus, capsys):
+    bus.servos[0]._store("model_number", 1234)
+    assert run(["scan"]) == 0
+    out = capsys.readouterr().out
+    lines = {line.split()[1]: line for line in out.splitlines() if "  id " in line}
+    assert "(unverified)" in lines["1"]
+    assert "STS3215" in lines["4"]
+    assert out.count("Model 1234 has not been checked") == 1
+    assert "#supported-servos" in out
+
+
+def test_info_warns_about_an_unverified_model(bus, capsys):
+    bus.servos[0]._store("model_number", 1234)
+    assert run(["info", "1"]) == 0
+    assert "Model 1234 has not been checked" in capsys.readouterr().out
+    assert run(["info", "4"]) == 0
+    assert "has not been checked" not in capsys.readouterr().out
+
+
 def test_info_prints_the_control_table(bus, capsys):
     assert run(["info", "1"]) == 0
     out = capsys.readouterr().out

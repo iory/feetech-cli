@@ -147,6 +147,19 @@ CONTROL_TABLE = {
 #:   https://github.com/orcahand/orca_core/blob/6114f2ad/orca_core/hardware/feetech_client.py
 HLS_MODEL_NUMBERS = frozenset({4618, 5130})
 
+#: ``model_number`` values that have been run against a real servo, and the
+#: servo they were read from. Any other model is still read, through the STS
+#: table, but the tool says it has not been checked: a servo of another series
+#: answers with values that look plausible and mean something else, as the
+#: HLS3915 did before 5130 was added to :data:`HLS_MODEL_NUMBERS`.
+#:
+#: To add a model, see "Supported servos" in the README.
+VERIFIED_MODELS = {
+    777: "STS3215",
+    4618: "HLS3950M / HLS3960M",
+    5130: "HLS3915",
+}
+
 #: Control table of the HLS series: the STS table with the addresses whose
 #: meaning differs replaced.
 #:
