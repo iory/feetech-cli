@@ -311,6 +311,7 @@ $ feetech info 1 --all             # ...every register, not just the useful ones
 $ feetech set-baud 1 115200        # change the bus speed and reconnect
 $ feetech move 1 --degree 90       # command a position
 $ feetech move 1 --position 3072   # ...in encoder counts
+$ feetech torque 1 on              # hold where it is (goal set to the present position first)
 $ feetech torque 1 off             # let the horn move freely
 $ feetech mode 1 wheel             # continuous rotation
 $ feetech read 1 present_load

@@ -130,6 +130,19 @@ def test_torque_toggle(bus, capsys):
     assert bus.servos[0].get("torque_enable") == 0
 
 
+def test_torque_on_holds_the_present_position(bus, capsys):
+    # After power up the goal register holds 0, away from where the horn is.
+    servo = bus.servos[0]
+    servo._store("goal_position", 0)
+    present = servo.get("present_position")
+    assert present != 0
+    assert run(["torque", "1", "on"]) == 0
+    assert servo.get("torque_enable") == 1
+    assert servo.get("goal_position") == present
+    assert servo.get("present_position") == present
+    assert f"holding {present}" in capsys.readouterr().out
+
+
 def test_mode_switches_to_wheel(bus, capsys):
     assert run(["mode", "1", "wheel"]) == 0
     assert bus.servos[0].get("operating_mode") == 1
