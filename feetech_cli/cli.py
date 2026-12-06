@@ -923,6 +923,10 @@ def command_move(args, controller):
 def command_torque(args, controller):
     """Enable or disable the output stage of a servo.
 
+    Switching on first sets the goal register to the measured position, so
+    the servo holds where it is instead of jumping to whatever was last
+    commanded (0 after power up) the instant the output stage comes on.
+
     Parameters
     ----------
     args : argparse.Namespace
@@ -935,8 +939,16 @@ def command_torque(args, controller):
     int
         Process exit status.
     """
-    state = args.state == "on"
-    value = controller.set_torque(args.id, state)
+    if args.state == "on":
+        position = controller.read_register(args.id, "present_position")
+        controller.set_goal_position(args.id, position)
+        value = controller.set_torque(args.id, True)
+        print(
+            f"Servo {args.id} torque is {'on' if value else 'off'}, holding "
+            f"{position} ({position_to_degree(position):+.1f} deg)."
+        )
+        return 0
+    value = controller.set_torque(args.id, False)
     print("Servo {} torque is {}.".format(args.id, "on" if value else "off"))
     return 0
 
