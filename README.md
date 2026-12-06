@@ -51,6 +51,48 @@ reports itself as such; it never quietly falls back to the simulator. The
 screen header reads `--- SIMULATED SERVOS, NO HARDWARE ---` for as long as it
 is running, so a simulation is never mistaken for a real bus.
 
+## Supported servos
+
+Servos are told apart by the `model_number` register, which `feetech scan`
+prints. These models have been run against real hardware:
+
+| Model number | Servo | Control table |
+| --- | --- | --- |
+| 777 | STS3215 | STS |
+| 4618 | HLS3950M, HLS3960M | [HLS](#hls-series) |
+| 5130 | HLS3915 | [HLS](#hls-series) |
+
+Any other model is still read, through the STS table, but `scan` marks it
+`(unverified)` and `scan` and `info` print a warning. A servo of another series
+can answer with values that look plausible and mean something else. The
+HLS3915 read through the STS table showed a "goal time" of 500 that was really
+its current cap. The older SCS servos need `--scs` (see [SCS series](#scs-series)).
+
+### Adding a servo
+
+If your servo is not in the table, a pull request is welcome. Where to change:
+
+- `VERIFIED_MODELS` in [`feetech_cli/registers.py`](feetech_cli/registers.py):
+  the model number and the servo's name. This is all a servo that uses the STS
+  table needs.
+- `HLS_MODEL_NUMBERS` in the same file, when the servo is an HLS series one.
+- `CURRENT_MA_PER_COUNT` in the same file, when you have a document that gives
+  the scale of `present_current`. Without one the raw count is shown.
+- A series with a control table of its own: build the table next to
+  `HLS_CONTROL_TABLE`, add a profile next to `HLS_SERVO` in
+  [`feetech_cli/devices.py`](feetech_cli/devices.py), and pick it in
+  `servo_profile_for_model` there.
+
+Please put in the pull request what the servo printed for:
+
+```console
+$ feetech scan
+$ feetech info <id> --all
+$ feetech selftest <id>        # the servo will move
+```
+
+and a link to the source for any register meaning or scale you add.
+
 ## Changing a servo id
 
 New STS3215 servos all leave the factory as **id 1 at 1 Mbps**. Every servo on
