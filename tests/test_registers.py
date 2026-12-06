@@ -2,6 +2,7 @@
 
 from feetech_cli.protocol import from_sign_magnitude
 from feetech_cli.registers import CONTROL_TABLE
+from feetech_cli.registers import HLS_CONTROL_TABLE
 from feetech_cli.registers import format_current
 
 
@@ -38,3 +39,9 @@ def test_version_is_the_one_in_pyproject():
     pyproject = (Path(__file__).resolve().parent.parent / "pyproject.toml").read_text()
     declared = re.search(r'^version = "([^"]+)"', pyproject, re.MULTILINE).group(1)
     assert feetech_cli.__version__ == declared
+
+
+def test_hls_startup_force_leaves_the_integral_limit_alone():
+    """On an HLS, 24 is one byte and 25 is the integral limit."""
+    assert HLS_CONTROL_TABLE["minimum_startup_force"].size == 1
+    assert HLS_CONTROL_TABLE["integral_limit"].address == 25

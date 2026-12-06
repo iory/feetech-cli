@@ -470,6 +470,27 @@ def test_hls_servo_is_told_apart_by_its_model_number():
     assert controller.operating_modes(2)[2] == "current"
 
 
+def test_hls_mode_change_keeps_the_goal_velocity():
+    """An HLS zeroes its goal speed on a mode change, and 0 means stop there."""
+    controller, servos = make_controller([make_hls_servo(1)])
+    controller.write_register(1, "goal_velocity", 300)
+    controller.set_operating_mode(1, 2)
+    assert controller.read_register(1, "goal_velocity") == 300
+    controller.set_operating_mode(1, 0)
+    assert controller.read_register(1, "goal_velocity") == 300
+
+
+def test_sync_write_positions_does_not_stop_an_hls_with_speed_zero():
+    controller, servos = make_controller([make_hls_servo(1)])
+    controller.write_register(1, "goal_velocity", 300)
+    controller.sync_write_positions([1], [2100])
+    assert controller.read_register(1, "goal_velocity") == 300
+    controller.sync_write_positions([1], [2200], goal_current=500)
+    assert controller.read_register(1, "goal_velocity") == 300
+    assert controller.read_register(1, "goal_current") == 500
+    assert controller.read_register(1, "goal_position") == 2200
+
+
 def test_sync_write_positions_keeps_the_hls_current_cap():
     servos = [make_hls_servo(1), make_hls_servo(2)]
     controller, _ = make_controller(servos)
