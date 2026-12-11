@@ -272,17 +272,27 @@ OPERATING_MODES = {
 #: listed; for any other model the count is shown without a conversion rather
 #: than with a guessed one.
 #:
-#: - 777 (STS3215): 6.5 mA,
+#: Every model listed reports motor *phase* current, not supply current. At a
+#: low PWM duty the phase current is far larger than what the power supply
+#: delivers; see "Reading present_current" in the README.
+#:
+#: - 777 (STS3215): 6.5 mA of phase current. FEETECH's STS memory table says
+#:   "Motor phase current feedback" at 69,
+#:   https://ftservo.github.io/ftservo-wiki/en/reference/parameter/memory-sts/
+#:   The 2020 evaluation sheet only says "the servo working current,
+#:   1 = 6.5mA", which reads as either,
 #:   https://www.mantech.co.za/datasheets/products/sts3215-200620a-1.pdf
-#: - 4618 (HLS series, seen on an HLS3960M): 6.5 mA of motor *phase* current,
-#:   not supply current. At a low PWM duty the phase current is far larger
-#:   than what the power supply delivers. Source is a third party transcript
-#:   of the HLS memory table, not a FEETECH document:
+#:   Not yet checked against a supply's ammeter.
+#: - 4618 (HLS series, seen on an HLS3950M and an HLS3960M): 6.5 mA of phase
+#:   current, "Motor phase current feedback" at 69 in FEETECH's HLS memory
+#:   table, https://ftservo.github.io/ftservo-wiki/en/reference/parameter/memory-hls/
+#:   A third party transcript of the same table agrees,
 #:   https://wiki.aifitlab.com/feetech-servo-motor-docs/feetech-hls-servo-memory-table-analysis
 #: - 5130 (HLS3915): same HLS table and scale; ORCA hand's driver uses 6.5 mA
-#:   per count for it (``HLS.CURRENT_SCALE_MA``), link above.
+#:   per count for it (``HLS.CURRENT_SCALE_MA``),
+#:   https://github.com/orcahand/orca_core/blob/6114f2ad/orca_core/hardware/feetech_client.py
 CURRENT_MA_PER_COUNT = {
-    777: (6.5, "supply"),
+    777: (6.5, "phase"),
     4618: (6.5, "phase"),
     5130: (6.5, "phase"),
 }

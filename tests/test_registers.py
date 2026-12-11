@@ -13,7 +13,7 @@ def test_present_current_decodes_bit_15_as_sign():
 
 
 def test_format_current_converts_known_model():
-    assert format_current(-147, 777) == "-147 (-956 mA)"
+    assert format_current(-147, 777) == "-147 (-956 mA phase)"
 
 
 def test_format_current_labels_phase_current():
