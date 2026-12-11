@@ -77,7 +77,9 @@ If your servo is not in the table, a pull request is welcome. Where to change:
   table needs.
 - `HLS_MODEL_NUMBERS` in the same file, when the servo is an HLS series one.
 - `CURRENT_MA_PER_COUNT` in the same file, when you have a document that gives
-  the scale of `present_current`. Without one the raw count is shown.
+  the scale of `present_current`, and says whether it is phase or supply
+  current (see [Reading present_current](#reading-present_current)). Without
+  one the raw count is shown.
 - A series with a control table of its own: build the table next to
   `HLS_CONTROL_TABLE`, add a profile next to `HLS_SERVO` in
   [`feetech_cli/devices.py`](feetech_cli/devices.py), and pick it in
@@ -412,6 +414,49 @@ does not drop as servos are added to the bus, and every key — the arrows,
 `t`, `z`, `m`, `0` — applies to that servo alone. A rescan keeps you on the
 servo you were watching when it is still there, and falls back to the lowest
 id when it is not.
+
+## Reading present_current
+
+`present_current` (address 69) is the current in the motor's windings, the
+**phase current**, not the current the servo draws from the power supply.
+FEETECH's memory tables say "Motor phase current feedback" for both the STS and
+the HLS series. One count is 6.5 mA and bit 15 is the direction.
+
+The two differ because the motor is driven by PWM through an H-bridge. The
+average voltage across the motor is the duty times the supply voltage, and with
+the driver's losses ignored the power in and out are equal:
+
+```
+supply current ≈ phase current × duty
+```
+
+The duty is `present_load` (address 60), in 0.1 % steps, 1000 being 100 %.
+`feetech read` and the live view print this estimate next to the phase
+current, for example `-506 (-3289 mA phase, ~987 mA supply est.)`.
+
+A servo holding a load without turning shows the gap most. It has no back EMF,
+so a small duty already pushes a large current through the winding resistance:
+the phase current, which sets the torque, can be well above the servo's stall
+current rating while the supply's ammeter reads little. Once the servo turns
+fast, the back EMF raises the duty and the two come closer. The estimate leaves
+out the driver's losses and the board's own idle draw, so expect the supply to
+read somewhat more.
+
+Sources:
+
+- [FEETECH STS memory table](https://ftservo.github.io/ftservo-wiki/en/reference/parameter/memory-sts/)
+  and [HLS memory table](https://ftservo.github.io/ftservo-wiki/en/reference/parameter/memory-hls/):
+  69 is "Motor phase current feedback", 6.5 mA, bit 15 the direction; 60 is the
+  duty of the voltage driving the motor, 0.1 %.
+- [STS3215 evaluation sheet (2020)](https://www.mantech.co.za/datasheets/products/sts3215-200620a-1.pdf):
+  only "the servo working current, 1 = 6.5mA", which does not say which.
+  Older feetech-cli read the STS3215's value as supply current from this sheet.
+- [A third party transcript of the HLS table](https://wiki.aifitlab.com/feetech-servo-motor-docs/feetech-hls-servo-memory-table-analysis)
+  agrees on phase current.
+
+Not yet checked against a supply's ammeter on this side. A pull request with
+`present_current`, `present_load` and the supply's reading taken together is
+welcome.
 
 ## Servo id range
 
