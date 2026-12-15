@@ -150,6 +150,9 @@ would find "a servo at id 2" and report success. `set-id` cannot tell one
 servo at an id from two, so keeping a single unnumbered servo on the bus is
 up to you.
 
+If that has already happened, or the servos cannot be reached to connect them
+one by one, see [the next section](#servos-that-are-already-wired-up-with-the-same-id).
+
 If `scan` finds nothing, the servo may have been set to another bus speed
 before. `feetech scan --all-baudrates` tries every speed. Servos with an id
 above 16 need `--max-id 253` to be found by `scan`.
@@ -157,6 +160,86 @@ above 16 need `--max-id 253` to be found by `scan`.
 Commands that name an id (`info 19`, `read 19 ...`, `set-id 19 3`, ...) also
 probe that id while they look for the bus speed, so they work without
 `--baudrate` or `--max-id` even when the id is outside 1-16.
+
+### Servos that are already wired up with the same id
+
+When the servos cannot be unplugged — they are inside an assembled robot, or
+nobody is there to do it — `separate-ids` tells them apart over the bus:
+
+```console
+$ feetech separate-ids --count 3
+Separate the servos that share id 1? This switches their torque off, moves them to another bus speed and back, and writes their EEPROM. [y/N] y
+Servos at id 1 answer at 1.00Mbps.
+ids set aside: 1, 2, 3
+round 4: 15.6 us pulse, id 1 -> 2: shared: 2
+round 5: 15.2 us pulse, id 2 -> 1: 1 single (1), shared: 2
+round 6: 15.2 us pulse, id 2 -> 3: 3 single (1, 2, 3)
+done after 6 rounds
+3 servos now have their own ids: 1, 2, 3.
+Which servo got which id was left to chance; `feetech scan` lists them.
+```
+
+`feetech separate-ids 5` names another shared id, `--ids 11 12 13` the ids
+to hand out. Ids another device already answers to are left alone.
+
+**Say how many servos there are.** With `--count` the command goes on until
+that many ids hold one servo each. Without it, it stops when no id looks
+shared any more, tells apart at most 31 servos, and takes longer, because it
+then has to test every id for a second servo it cannot see (below).
+
+**How it works.** Servos at one id receive the same packets, so no ordinary
+instruction reaches one of them alone. What differs is the moment each servo
+samples the line. The header byte `0xFF` is nothing but a start bit, one bit
+time of low. `separate-ids` moves the servos to 38400 baud, where a bit lasts
+26 µs, and sends an id change whose first `0xFF` is a shorter low pulse,
+drawn by one byte at a faster speed. A servo that takes the pulse as a byte
+sees a complete packet and changes its id; one that does not sees half a
+header and drops it. The rest of the packet goes out as ordinary bytes, which
+works because the servo's parser does not time out between bytes.
+
+Whether a servo takes the pulse is chance, and the same chance for every
+servo. Measured one servo at a time, 50 pulses per width, on three HLS3950M:
+
+| pulse | id 1 | id 2 | id 3 |
+| --- | --- | --- | --- |
+| 14.0 µs | 0 % | 0 % | 0 % |
+| 15.2 µs | 22 % | 28 % | 28 % |
+| 15.6 µs | 60 % | 50 % | 52 % |
+| 16.0 µs | 78 % | 70 % | 72 % |
+| 17.4 µs | 100 % | 100 % | 100 % |
+
+So a group of servos parts because each one decides for itself, not because
+they differ. After every such packet the servos at the two ids involved are
+counted, by reading a block of live registers: one servo answers every read
+intact, several answer with a collision. The width is searched for rather
+than assumed — longer when nobody moved, shorter when everybody did — and a
+round in which everybody moved is not lost, the group is merely at another
+id. The bus speed is put back at the end, also when the attempt fails.
+
+Every packet can fill one new id at most, so n servos take at least n − 1
+rounds; with each servo following half of the time the expectation is about
+1.4 n. A round took 0.16 s on the hardware above, and three servos 2.7 s in
+all.
+
+**Servos that answer alike.** Counting relies on two servos not answering
+byte for byte the same. Two that stand at the same position, at the same
+voltage and temperature, would pass for one. With `--count` the command
+notices that servos are missing and puts the ids that look single through
+the same marginal id change until the missing ones come apart. Without
+`--count` it does that six times for every id, which finds such a pair about
+63 times in 64. A lone servo that follows the pulse is sent back to its id.
+
+**What to know before relying on it.**
+
+- It has been run on three HLS3950M (firmware 3.43) behind a CH343 adapter.
+  No other servo model, no other adapter and no larger number of servos has
+  been tried: what 22 servos answering at once do to the bus is not known.
+- Which servo ends up with which id is chance. Move them one at a time
+  afterwards to find out.
+- The adapter has to transmit at the speeds the pulse is drawn at. The command
+  checks each one first; the CH343 silently sent nothing at 576000 baud.
+- It needs a real bus, so `--simulate` refuses it, and the SCS series is
+  refused because it has not been tried there.
 
 ### What set-id does
 
@@ -353,6 +436,7 @@ value.
 $ feetech info 1                   # dump the control table
 $ feetech info 1 --all             # ...every register, not just the useful ones
 $ feetech set-baud 1 115200        # change the bus speed and reconnect
+$ feetech separate-ids --count 3   # give servos that share id 1 ids of their own
 $ feetech move 1 --degree 90       # command a position
 $ feetech move 1 --position 3072   # ...in encoder counts
 $ feetech torque 1 on              # hold where it is (goal set to the present position first)
