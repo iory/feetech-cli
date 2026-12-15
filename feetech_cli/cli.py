@@ -5,6 +5,7 @@ import sys
 import time
 
 import colorama
+import serial
 from colorama import Fore
 from colorama import Style
 
@@ -27,11 +28,15 @@ from feetech_cli.registers import DEFAULT_MIN_ID
 from feetech_cli.registers import HLS_OPERATING_MODES
 from feetech_cli.registers import INFO_REGISTERS
 from feetech_cli.registers import OPERATING_MODES
+from feetech_cli.registers import SCAN_BAUDRATES
 from feetech_cli.registers import VERIFIED_MODELS
 from feetech_cli.registers import degree_to_position
 from feetech_cli.registers import format_baud
 from feetech_cli.registers import format_current
 from feetech_cli.registers import position_to_degree
+from feetech_cli.separate import RawBus
+from feetech_cli.separate import detect_baudrate
+from feetech_cli.separate import separate_ids
 from feetech_cli.tui import ServoTui
 
 #: Where the README explains which servos are supported and how to add one.
@@ -115,6 +120,29 @@ def build_parser():
     set_id.add_argument("old_id", type=int, help="current servo id")
     set_id.add_argument("new_id", type=int, help="new servo id, 0-253")
     set_id.add_argument("-y", "--yes", action="store_true", help="do not ask for confirmation")
+
+    separate = sub.add_parser(
+        "separate-ids",
+        help="give servos that share one id different ids without unplugging any",
+    )
+    separate.add_argument(
+        "shared_id", type=int, nargs="?", default=DEFAULT_MIN_ID,
+        help="id the servos share (default: %(default)s)",
+    )
+    separate.add_argument(
+        "--count", type=int,
+        help="how many servos share the id. Work goes on until that many ids hold one "
+        "servo; without it up to 31 are told apart and the count is a best effort.",
+    )
+    separate.add_argument(
+        "--ids", type=int, nargs="+", metavar="ID",
+        help="ids to hand out, in order of preference (default: the lowest free ones)",
+    )
+    separate.add_argument(
+        "--max-rounds", type=int,
+        help="marginal id changes tried before giving up (default: 20 per id, at least 200)",
+    )
+    separate.add_argument("-y", "--yes", action="store_true", help="do not ask for confirmation")
 
     set_baud = sub.add_parser("set-baud", help="change the bus speed a servo uses")
     set_baud.add_argument("id", type=int, help="servo id")
@@ -704,6 +732,104 @@ def command_set_id(args, controller):
     return 0
 
 
+def command_separate_ids(args):
+    """Give servos that share one id different ids.
+
+    Unlike the other bus commands this one opens the port itself. The usual
+    scan for the bus speed waits for intact answers, and servos that share an
+    id answer with collisions.
+
+    Parameters
+    ----------
+    args : argparse.Namespace
+        Parsed arguments.
+
+    Returns
+    -------
+    int
+        Process exit status.
+    """
+    if args.simulate:
+        print(
+            f"{Fore.RED}separate-ids depends on the timing of a real bus and cannot run "
+            f"on the simulated one.{Style.RESET_ALL}"
+        )
+        return 1
+    if args.scs:
+        print(
+            f"{Fore.RED}separate-ids has only been tried on the STS/HLS register "
+            f"layout, not on the SCS series.{Style.RESET_ALL}"
+        )
+        return 1
+    if args.count is not None and args.count < 2:
+        print(f"{Fore.RED}--count must be at least 2, got {args.count}.{Style.RESET_ALL}")
+        return 1
+    if not confirm(
+        f"Separate the servos that share id {args.shared_id}? This switches their torque "
+        "off, moves them to another bus speed and back, and writes their EEPROM.",
+        args.yes,
+    ):
+        print("Cancelled.")
+        return 1
+
+    device = args.port
+    if device is None:
+        candidates = list_candidate_ports()
+        if not candidates:
+            print(
+                f"{Fore.RED}no USB serial adapter found. Pass --port to name the device "
+                f"explicitly.{Style.RESET_ALL}"
+            )
+            return 1
+        device = candidates[0].device
+    try:
+        bus = RawBus(device, args.baudrate or SCAN_BAUDRATES[0])
+    except (OSError, serial.SerialException) as error:
+        print(f"{Fore.RED}could not open {device}: {error}{Style.RESET_ALL}")
+        return 1
+    try:
+        if args.baudrate is None:
+            detect_baudrate(bus, args.shared_id)
+        print(f"Servos at id {args.shared_id} answer at {format_baud(bus.baudrate)}bps.")
+        ids = separate_ids(
+            bus,
+            args.shared_id,
+            count=args.count,
+            candidates=args.ids,
+            max_attempts=args.max_rounds,
+            report=print,
+        )
+    finally:
+        bus.close()
+    print(
+        "{}{} servos now have their own ids: {}.{}".format(
+            Fore.GREEN, len(ids), ", ".join(str(servo_id) for servo_id in ids), Style.RESET_ALL
+        )
+    )
+    print("Which servo got which id was left to chance; `feetech scan` lists them.")
+    return 0
+
+
+def run_separate_ids(args):
+    """Run :func:`command_separate_ids` and report its errors.
+
+    Parameters
+    ----------
+    args : argparse.Namespace
+        Parsed arguments.
+
+    Returns
+    -------
+    int
+        Process exit status.
+    """
+    try:
+        return command_separate_ids(args)
+    except FeetechError as error:
+        print(f"{Fore.RED}{error}{Style.RESET_ALL}")
+        return 1
+
+
 def _kind_and_memory(controller, servo_id):
     """Name a device and the memory a setting change writes, for messages.
 
@@ -1270,6 +1396,8 @@ def main(argv=None):
         return command_ports(args)
     if args.command == "registers":
         return command_registers(args)
+    if args.command == "separate-ids":
+        return run_separate_ids(args)
 
     command = args.command or "monitor"
     if command not in BUS_COMMANDS:
